@@ -50,6 +50,7 @@ export class CatPlayer {
     this.isMoving = false;
     this.isClimbing = false;
 
+    this.referenceSpaceType = 'local-floor';
     this.calibratedHeadY = null;
     this.snapReady = true;
     this.prevA = false;
@@ -93,6 +94,11 @@ export class CatPlayer {
     }
   }
 
+  setReferenceSpaceType(type) {
+    this.referenceSpaceType = type === 'local' ? 'local' : 'local-floor';
+    this.calibratedHeadY = null;
+  }
+
   teleportTo(zoneName) {
     const dest = this.worldData.teleports[zoneName] || this.worldData.spawnPos;
     this.feetY = dest.y;
@@ -102,8 +108,12 @@ export class CatPlayer {
     this.grounded = true;
     this.rig.position.set(dest.x, dest.y, dest.z);
     if (this.renderer.xr.isPresenting) {
-      const refHead = this.calibratedHeadY ?? 1.55;
-      this.rig.position.y = this.feetY + (CAT_EYE_HEIGHT - refHead);
+      if (this.referenceSpaceType === 'local') {
+        this.rig.position.y = this.feetY + CAT_EYE_HEIGHT;
+      } else {
+        const refHead = this.calibratedHeadY ?? 1.55;
+        this.rig.position.y = this.feetY + (CAT_EYE_HEIGHT - refHead);
+      }
     }
   }
 
@@ -444,8 +454,12 @@ export class CatPlayer {
 
     // Appliquer la hauteur de chat dynamique
     if (isVR) {
-      const refHead = this.calibratedHeadY ?? 1.55;
-      this.rig.position.y = this.feetY + (CAT_EYE_HEIGHT - refHead);
+      if (this.referenceSpaceType === 'local') {
+        this.rig.position.y = this.feetY + CAT_EYE_HEIGHT;
+      } else {
+        const refHead = this.calibratedHeadY ?? 1.55;
+        this.rig.position.y = this.feetY + (CAT_EYE_HEIGHT - refHead);
+      }
     } else {
       this.rig.position.y = this.feetY;
     }

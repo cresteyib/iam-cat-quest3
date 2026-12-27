@@ -276,61 +276,195 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => player.keys.delete(e.code));
 
 // ---------------- WEBXR META QUEST 3 ----------------
+const vrDiag = document.getElementById('vr-diag');
 let currentSession = null;
+
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+});
+
+// Préparer la compatibilité XR dès le chargement (non bloquant)
+renderer.getContext?.()?.makeXRCompatible?.().catch(() => {});
+
+function getSessionOptions() {
+  // Utiliser optionalFeatures (comme VRButton officiel Three.js) pour éviter NotSupportedError
+  // sur les limites stationnaires / sans sol, et ne pas inclure 'layers' (latence de 5s).
+  return {
+    optionalFeatures: ['local-floor', 'bounded-floor'],
+  };
+}
+
+function updateDiag(supported) {
+  if (!vrDiag) return;
+  const httpsOk = window.isSecureContext ? 'OK' : 'NON (HTTPS requis)';
+  const xrApi = 'xr' in navigator ? 'Oui' : 'Non';
+  const vrState = supported === true ? 'Prêt' : supported === false ? 'Non détecté' : 'Inconnu';
+  const isQuest = /OculusBrowser|Quest/i.test(navigator.userAgent);
+  vrDiag.textContent = `HTTPS: ${httpsOk} • WebXR: ${xrApi} • VR: ${vrState}${isQuest ? ' • Meta Quest Browser' : ''}`;
+}
+
+function setVrStatus(msg, cls = 'vr-status') {
+  vrStatus.textContent = msg;
+  vrStatus.className = cls;
+}
+
+async function onSessionStarted(session) {
+  if (currentSession) return;
+  currentSession = session;
+
+  session.addEventListener('end', () => {
+    currentSession = null;
+    pawSystem.onExitVR();
+    player.onExitVR();
+    overlay.classList.remove('hidden');
+    pcHud.classList.add('hidden');
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    checkXRSupport();
+  });
+
+  await renderer.getContext?.()?.makeXRCompatible?.().catch(() => {});
+
+  try {
+    renderer.xr.setReferenceSpaceType('local-floor');
+    player.setReferenceSpaceType('local-floor');
+    await renderer.xr.setSession(session);
+  } catch {
+    // Secours si 'local-floor' indisponible (limite stationnaire / sans sol)
+    try {
+      renderer.xr.setReferenceSpaceType('local');
+      player.setReferenceSpaceType('local');
+      await renderer.xr.setSession(session);
+    } catch (err) {
+      currentSession = null;
+      session.end().catch(() => {});
+      setVrStatus(
+        `Erreur d'initialisation XR (${err?.name || 'Erreur'}: ${err?.message || err}).`,
+        'vr-status warn'
+      );
+      return;
+    }
+  }
+
+  if (document.pointerLockElement && document.exitPointerLock) {
+    try { document.exitPointerLock(); } catch { /* ignore */ }
+  }
+  overlay.classList.add('hidden');
+  pcHud.classList.add('hidden');
+  drawerOpen = false;
+  missionDrawer.classList.add('hidden');
+  pcActive = false;
+  audio.unlock();
+  player.onEnterVR();
+  pawSystem.onEnterVR();
+}
+
+let offerStarted = false;
 async function checkXRSupport() {
+  // Ne JAMAIS griser/désactiver le bouton ENTRER EN VR : il reste cliquable pour retenter ou afficher la raison exacte.
+  enterVrBtn.disabled = false;
+
+  if (!window.isSecureContext) {
+    setVrStatus('WebXR nécessite HTTPS. Ouvre l’URL https:// dans le Meta Quest Browser.', 'vr-status warn');
+    updateDiag(false);
+    return;
+  }
   if (!('xr' in navigator)) {
-    vrStatus.textContent = 'WebXR indisponible sur ce navigateur (ouvre cette URL dans Meta Quest Browser).';
-    vrStatus.className = 'vr-status warn';
-    enterVrBtn.disabled = true;
+    setVrStatus(
+      "WebXR absent de ce navigateur. Ouvre ce lien dans l'app « Navigateur » (Meta Quest Browser) du Quest 3.",
+      'vr-status warn'
+    );
+    updateDiag(false);
     return;
   }
   try {
     const ok = await navigator.xr.isSessionSupported('immersive-vr');
-    vrStatus.textContent = ok
-      ? 'Meta Quest 3 prêt ! Appuie sur ENTRER EN VR.'
-      : 'Aucun casque VR détecté — utilise le mode PC ou ouvre dans Meta Quest 3.';
-    vrStatus.className = ok ? 'vr-status ok' : 'vr-status warn';
-    enterVrBtn.disabled = !ok;
-  } catch {
-    vrStatus.textContent = 'Vérification WebXR impossible (mode PC disponible).';
-    vrStatus.className = 'vr-status warn';
-    enterVrBtn.disabled = true;
+    updateDiag(ok);
+    if (ok) {
+      setVrStatus('Meta Quest 3 prêt ! Appuie sur ENTRER EN VR.', 'vr-status ok');
+      if (!offerStarted && !currentSession && typeof navigator.xr.offerSession === 'function') {
+        offerStarted = true;
+        navigator.xr.offerSession('immersive-vr', getSessionOptions())
+          .then(onSessionStarted)
+          .catch(() => { offerStarted = false; });
+      }
+    } else {
+      setVrStatus(
+        'Casque VR non détecté pour l’instant. Appuie quand même sur ENTRER EN VR dans le Quest 3, ou utilise JOUER SUR PC.',
+        'vr-status warn'
+      );
+    }
+  } catch (err) {
+    updateDiag(null);
+    setVrStatus(
+      `Vérification WebXR bloquée (${err?.name || 'Erreur'}: ${err?.message || err}). Appuie sur ENTRER EN VR pour réessayer.`,
+      'vr-status warn'
+    );
   }
 }
-checkXRSupport();
 
-enterVrBtn.addEventListener('click', async () => {
+function startXRSession() {
   audio.unlock();
-  if (currentSession) { await currentSession.end(); return; }
-  if (!navigator.xr) return;
-  try {
-    const session = await navigator.xr.requestSession('immersive-vr', {
-      requiredFeatures: ['local-floor'],
-      optionalFeatures: ['bounded-floor'],
-    });
-    currentSession = session;
-    session.addEventListener('end', () => {
-      currentSession = null;
-      pawSystem.onExitVR();
-      player.onExitVR();
-      overlay.classList.remove('hidden');
-      pcHud.classList.add('hidden');
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.setSize(window.innerWidth, window.innerHeight, false);
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-    });
-    await renderer.xr.setSession(session);
-    overlay.classList.add('hidden');
-    pcHud.classList.add('hidden');
-    pcActive = false;
-    player.onEnterVR();
-    pawSystem.onEnterVR();
-  } catch (err) {
-    vrStatus.textContent = `Impossible de démarrer la VR : ${err?.message || err}`;
-    vrStatus.className = 'vr-status warn';
+  if (currentSession) {
+    currentSession.end().catch(() => {});
+    return;
   }
+  if (!window.isSecureContext) {
+    setVrStatus('WebXR nécessite HTTPS. Ouvre l’URL en https://.', 'vr-status warn');
+    updateDiag(false);
+    return;
+  }
+  if (!('xr' in navigator) || !navigator.xr) {
+    setVrStatus(
+      "Ce navigateur ne gère pas WebXR. Ouvre ce lien dans le Meta Quest Browser (l'app « Navigateur » du Quest 3, hors mode ordinateur / lien intégré) ou clique sur JOUER SUR PC.",
+      'vr-status warn'
+    );
+    updateDiag(false);
+    return;
+  }
+
+  setVrStatus('Lancement de la session VR…', 'vr-status');
+  // Appel synchrone dans le clic (aucun await avant requestSession) pour préserver l'activation utilisateur.
+  navigator.xr.requestSession('immersive-vr', getSessionOptions())
+    .then(onSessionStarted)
+    .catch((err) => {
+      if (err?.name === 'NotSupportedError') {
+        // Deuxième essai sans options au cas où une option bloquerait
+        return navigator.xr.requestSession('immersive-vr')
+          .then(onSessionStarted)
+          .catch((err2) => {
+            setVrStatus(
+              `Impossible d'entrer en VR (${err2?.name || 'Erreur'}: ${err2?.message || err2}). Vérifie que tu utilises bien le Meta Quest Browser sur le casque.`,
+              'vr-status warn'
+            );
+          });
+      }
+      setVrStatus(
+        `Impossible d'entrer en VR (${err?.name || 'Erreur'}: ${err?.message || err}).`,
+        'vr-status warn'
+      );
+      return undefined;
+    });
+}
+
+enterVrBtn.addEventListener('click', startXRSession);
+
+if (typeof navigator !== 'undefined' && 'xr' in navigator && navigator.xr) {
+  try {
+    if (!/WebXRViewer\//i.test(navigator.userAgent)) {
+      navigator.xr.addEventListener('devicechange', checkXRSupport);
+      navigator.xr.addEventListener('sessiongranted', () => startXRSession());
+    }
+  } catch { /* ignore */ }
+}
+window.addEventListener('focus', checkXRSupport);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) checkXRSupport();
 });
+
+checkXRSupport();
 
 window.addEventListener('resize', () => {
   if (renderer.xr.isPresenting) return;

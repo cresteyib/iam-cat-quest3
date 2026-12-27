@@ -180,13 +180,20 @@ button:active:not(:disabled) {
 }
 
 .vr-status {
-  margin-bottom: 16px;
-  font-size: 0.84rem;
+  margin-bottom: 4px;
+  font-size: 0.86rem;
   color: var(--text-muted);
 }
 
 .vr-status.ok { color: var(--ok); }
 .vr-status.warn { color: var(--warn); }
+
+.vr-diag {
+  margin-bottom: 14px;
+  font-size: 0.75rem;
+  color: rgba(228, 204, 175, 0.72);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
 
 .controls-grid {
   display: grid;
