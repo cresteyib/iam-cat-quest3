@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="108" fill="#231812"/>
+  <circle cx="256" cy="268" r="196" fill="#fff3e0" opacity="0.1"/>
+  <!-- Left & Right Ears -->
+  <polygon points="108,236 92,86 218,162" fill="#e67e22"/>
+  <polygon points="404,236 420,86 294,162" fill="#e67e22"/>
+  <polygon points="126,214 118,124 196,174" fill="#ffbfa0"/>
+  <polygon points="386,214 394,124 316,174" fill="#ffbfa0"/>
+  <!-- Head -->
+  <ellipse cx="256" cy="284" rx="158" ry="138" fill="#f39c12"/>
+  <!-- Cream muzzle -->
+  <ellipse cx="256" cy="336" rx="88" ry="62" fill="#fff5e6"/>
+  <!-- Forehead stripes -->
+  <rect x="242" y="152" width="28" height="54" rx="14" fill="#b85b0c"/>
+  <rect x="196" y="162" width="22" height="40" rx="11" fill="#b85b0c" transform="rotate(-18 207 182)"/>
+  <rect x="294" y="162" width="22" height="40" rx="11" fill="#b85b0c" transform="rotate(18 305 182)"/>
+  <!-- Cheek stripes -->
+  <rect x="108" y="274" width="46" height="16" rx="8" fill="#b85b0c" transform="rotate(8 131 282)"/>
+  <rect x="358" y="274" width="46" height="16" rx="8" fill="#b85b0c" transform="rotate(-8 381 282)"/>
+  <!-- Eyes -->
+  <ellipse cx="192" cy="264" rx="28" ry="30" fill="#2c3e50"/>
+  <ellipse cx="320" cy="264" rx="28" ry="30" fill="#2c3e50"/>
+  <ellipse cx="192" cy="264" rx="14" ry="26" fill="#1b4f3a"/>
+  <ellipse cx="320" cy="264" rx="14" ry="26" fill="#1b4f3a"/>
+  <circle cx="184" cy="252" r="9" fill="#ffffff"/>
+  <circle cx="312" cy="252" r="9" fill="#ffffff"/>
+  <!-- Nose -->
+  <polygon points="256,318 232,296 280,296" fill="#e86f86"/>
+  <!-- Mouth -->
+  <path d="M256,318 Q232,350 206,334" stroke="#4a2e1f" stroke-width="10" fill="none" stroke-linecap="round"/>
+  <path d="M256,318 Q280,350 306,334" stroke="#4a2e1f" stroke-width="10" fill="none" stroke-linecap="round"/>
+  <!-- Whiskers -->
+  <g stroke="#4a2e1f" stroke-width="7" stroke-linecap="round" opacity="0.75">
+    <line x1="74" y1="308" x2="176" y2="318"/>
+    <line x1="80" y1="342" x2="178" y2="334"/>
+    <line x1="438" y1="308" x2="336" y2="318"/>
+    <line x1="432" y1="342" x2="334" y2="334"/>
+  </g>
+</svg>

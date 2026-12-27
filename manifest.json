@@ -1,0 +1,25 @@
+{
+  "name": "I Am Cat — Quest 3 WebXR",
+  "short_name": "I Am Cat VR",
+  "description": "Jeu VR WebXR I Am Cat dans la maison de Mamie pour Meta Quest 3",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#231812",
+  "theme_color": "#e67e22",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#e67e22" />
+  <meta name="description" content="I Am Cat — La Maison de Mamie en WebXR natif pour Meta Quest 3 (Three.js + cannon-es)." />
+  <title>I Am Cat — La Maison de Mamie (Quest 3 WebXR)</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+      "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Écran de lancement (masqué en VR et en jeu PC) -->
+  <div id="overlay" role="dialog" aria-labelledby="game-title">
+    <div class="overlay-card">
+      <div class="brand-badge">
+        <img src="./icons/icon.svg" alt="" width="56" height="56" class="brand-icon" />
+        <div>
+          <span class="eyebrow">WebXR Natif • Meta Quest 3</span>
+          <h1 id="game-title">I Am Cat — La Maison de Mamie</h1>
+        </div>
+      </div>
+
+      <p class="subtitle">
+        Incarne un chat espiègle à 0,45 m du sol : casse les vases, griffe le canapé,
+        grimpe sur le comptoir et vole le poisson de Mamie !
+      </p>
+
+      <div class="cta-row">
+        <button id="enter-vr-btn" class="btn-vr" type="button">
+          <span class="vr-dot" aria-hidden="true"></span>
+          ENTRER EN VR
+        </button>
+        <button id="play-pc-btn" class="btn-pc" type="button">
+          JOUER SUR PC (ZQSD + Souris)
+        </button>
+      </div>
+
+      <div id="vr-status" class="vr-status">Vérification de WebXR…</div>
+
+      <div class="controls-grid">
+        <div class="controls-box">
+          <h2>Meta Quest 3 (Touch Plus)</h2>
+          <ul>
+            <li><strong>Stick gauche</strong> : Se déplacer (regard)</li>
+            <li><strong>Stick droit</strong> : Rotation 45°</li>
+            <li><strong>Grip (latéral)</strong> : Saisir &amp; lancer</li>
+            <li><strong>Trigger (index)</strong> : Sortir les griffes / griffer</li>
+            <li><strong>Bouton A</strong> : Saut de chat</li>
+            <li><strong>Bouton B / Y</strong> : Miauler + haptique</li>
+            <li><strong>Clic stick</strong> : Recalibrer hauteur</li>
+          </ul>
+        </div>
+        <div class="controls-box">
+          <h2>Mode PC de secours</h2>
+          <ul>
+            <li><strong>ZQSD / WASD / Flèches</strong> : Se déplacer</li>
+            <li><strong>Souris</strong> : Regarder autour</li>
+            <li><strong>Clic gauche</strong> : Saisir / lancer / bouton 3D</li>
+            <li><strong>Clic droit ou F</strong> : Griffes / coup de patte</li>
+            <li><strong>Espace</strong> : Sauter</li>
+            <li><strong>M</strong> : Miauler</li>
+            <li><strong>R</strong> : Réinitialiser la pièce</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD PC minimal (masqué automatiquement en VR) -->
+  <div id="pc-hud" class="hidden" aria-live="polite">
+    <div id="crosshair" aria-hidden="true"></div>
+    <div id="hud-top">
+      <div class="hud-pill">
+        <span class="hud-label">CHAOS</span>
+        <span id="hud-chaos" class="hud-value">0</span>
+      </div>
+      <div class="hud-pill">
+        <span class="hud-label">MISSIONS</span>
+        <span id="hud-missions" class="hud-value">0 / 5</span>
+      </div>
+    </div>
+    <div id="hud-toast" class="hud-toast hidden"></div>
+    <div id="hud-hint">
+      Clic G : Saisir/Lancer • Clic D / F : Griffes • Espace : Sauter • M : Miauler • R : Réinitialiser • Échap : Menu
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
