@@ -485,11 +485,16 @@ renderer.setAnimationLoop((time) => {
   frameIdx++;
 
   if (renderer.xr.isPresenting) {
+    player.rig.updateMatrixWorld(true);
+    pawSystem.sampleVRHands(dt, player);
     player.applyVRHandLocomotion(pawSystem.paws, dt);
   }
 
   player.update(dt, pcActive && !drawerOpen);
-  pawSystem.update(dt, player.isMoving);
+  if (renderer.xr.isPresenting) {
+    player.rig.updateMatrixWorld(true);
+  }
+  pawSystem.update(dt, player.isMoving, player);
 
   world.step(1 / 72, dt, 3);
   objectManager.updatePostStep(dt, timeSec);

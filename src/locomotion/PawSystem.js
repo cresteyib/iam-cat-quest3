@@ -106,16 +106,28 @@ export class PawSystem {
         this.gripHand[idx] = hand;
         this.inputSources[idx] = e.data;
         const p = this.paws[hand];
-        g.add(p.mesh);
-        p.mesh.position.set(0, 0, 0);
-        p.mesh.rotation.set(0, 0, 0);
         p.boundGripIdx = idx;
+        p.hasLocalPrev = false;
+        p.localVelBuf.length = 0;
+        p.localVel.set(0, 0, 0);
+        p.localDelta.set(0, 0, 0);
+        if (this.renderer.xr.isPresenting) {
+          this._attachToSceneForVR();
+        }
       });
       g.addEventListener('disconnected', () => {
         const hand = this.gripHand[idx];
         if (hand) {
           this.releasePaw(hand);
-          this.paws[hand].boundGripIdx = -1;
+          const p = this.paws[hand];
+          p.boundGripIdx = -1;
+          p.hasLocalPrev = false;
+          p.isPlanted = false;
+          p.prevPlanted = false;
+          p.plantedGrace = 0;
+          p.isNearClimb = false;
+          p.gripPressed = false;
+          p.localVelBuf.length = 0;
         }
         this.gripHand[idx] = null;
         this.inputSources[idx] = null;
@@ -126,6 +138,7 @@ export class PawSystem {
     this._v2 = new THREE.Vector3();
     this._fwd = new THREE.Vector3();
     this._q1 = new THREE.Quaternion();
+    this._flatQ = new THREE.Quaternion();
   }
 
   _makePaw(hand) {
@@ -136,10 +149,19 @@ export class PawSystem {
       hand, mesh, clawGroup, body,
       boundGripIdx: -1,
       worldPos: new THREE.Vector3(),
+      rawWorldPos: new THREE.Vector3(),
       worldQuat: new THREE.Quaternion(),
-      prevPos: new THREE.Vector3(),
-      hasPrev: false,
-      velBuf: [],
+      localPos: new THREE.Vector3(),
+      prevLocalPos: new THREE.Vector3(),
+      localDelta: new THREE.Vector3(),
+      localVel: new THREE.Vector3(),
+      localVelBuf: [],
+      hasLocalPrev: false,
+      surfaceY: 0,
+      isPlanted: false,
+      prevPlanted: false,
+      plantedGrace: 0,
+      isNearClimb: false,
       currentVel: new THREE.Vector3(),
       heldObj: null,
       grabOffPos: new THREE.Vector3(),
@@ -158,13 +180,37 @@ export class PawSystem {
     this.paws.right.mesh.rotation.set(0.18, -0.14, 0.12);
   }
 
+  _attachToSceneForVR() {
+    const scene = this.camera.parent?.parent;
+    if (!scene) return;
+    scene.add(this.paws.left.mesh, this.paws.right.mesh);
+  }
+
+  _resetHandTracking() {
+    for (const h of ['left', 'right']) {
+      const p = this.paws[h];
+      p.hasLocalPrev = false;
+      p.localVelBuf.length = 0;
+      p.localVel.set(0, 0, 0);
+      p.localDelta.set(0, 0, 0);
+      p.currentVel.set(0, 0, 0);
+      p.isPlanted = false;
+      p.prevPlanted = false;
+      p.plantedGrace = 0;
+      p.isNearClimb = false;
+    }
+  }
+
   onEnterVR() {
     this.releaseAll();
+    this._resetHandTracking();
+    this._attachToSceneForVR();
     if (this.wristMenu) this.wristMenu.setVisible(true);
   }
 
   onExitVR() {
     this.releaseAll();
+    this._resetHandTracking();
     if (this.wristMenu) this.wristMenu.setVisible(false);
     this._attachToPC();
   }
@@ -172,7 +218,7 @@ export class PawSystem {
   releasePaw(hand) {
     const p = this.paws[hand];
     if (!p?.heldObj) return;
-    this.objectManager.releaseObject(p.heldObj, p.currentVel.clone().multiplyScalar(1.28), null);
+    this.objectManager.releaseObject(p.heldObj, p.currentVel.clone().multiplyScalar(1.22), null);
     p.heldObj = null;
   }
 
@@ -366,42 +412,110 @@ export class PawSystem {
     return '';
   }
 
-  update(dt, isMoving) {
+  /**
+   * Échantillonne les manettes Touch Plus en espace STRICTEMENT LOCAL au rig,
+   * avec mise à l'échelle ergonomique de la hauteur des mains (0.72) pour poser
+   * naturellement les pattes sur le sol virtuel sans se casser le dos.
+   */
+  sampleVRHands(dt, player) {
+    if (!this.renderer.xr.isPresenting) return;
+    const isLocalSpace = player.referenceSpaceType === 'local';
+    const refHead = player.calibratedHeadY ?? 1.55;
+
+    for (const hand of ['left', 'right']) {
+      const p = this.paws[hand];
+      if (p.boundGripIdx < 0) continue;
+
+      const g = this.grips[p.boundGripIdx];
+      const src = this.inputSources[p.boundGripIdx];
+      const gp = src?.gamepad;
+      const grip = gp?.buttons?.[1]?.value ?? 0;
+      p.gripPressed = grip > 0.55;
+
+      // Hauteur ergonomique : mains relâchées -> pattes au sol virtuel (~0.035m)
+      const adjLocalY = isLocalSpace
+        ? g.position.y * 0.72
+        : refHead + (g.position.y - refHead) * 0.72;
+
+      p.localPos.set(g.position.x, adjLocalY, g.position.z);
+
+      if (p.hasLocalPrev && dt > 0.0001) {
+        p.localDelta.copy(p.localPos).sub(p.prevLocalPos);
+        // Rejeter les sauts de tracking aberrants (> 35 cm en 1 frame)
+        if (p.localDelta.lengthSq() > 0.12) {
+          p.localDelta.set(0, 0, 0);
+          p.localVelBuf.length = 0;
+        }
+        const inst = p.localDelta.clone().divideScalar(dt);
+        p.localVelBuf.push(inst);
+        if (p.localVelBuf.length > 3) p.localVelBuf.shift();
+        p.localVel.set(0, 0, 0);
+        for (const v of p.localVelBuf) p.localVel.add(v);
+        p.localVel.divideScalar(p.localVelBuf.length);
+      } else {
+        p.localDelta.set(0, 0, 0);
+        p.localVel.set(0, 0, 0);
+      }
+      p.prevLocalPos.copy(p.localPos);
+      p.hasLocalPrev = true;
+
+      // Position monde brute & contact avec le sol / meuble
+      p.rawWorldPos.copy(p.localPos).applyMatrix4(player.rig.matrixWorld);
+      p.surfaceY = player.getPawSupportSurfaceY(p.rawWorldPos.x, p.rawWorldPos.y, p.rawWorldPos.z);
+
+      p.prevPlanted = p.isPlanted;
+      p.isPlanted = p.rawWorldPos.y <= p.surfaceY + 0.11;
+      if (p.isPlanted) p.plantedGrace = 0.1;
+      else p.plantedGrace = Math.max(0, p.plantedGrace - dt);
+
+      p.isNearClimb = player.isNearClimbableSurface(p.rawWorldPos.x, p.rawWorldPos.y, p.rawWorldPos.z, 0.18);
+      p.worldQuat.copy(player.rig.quaternion).multiply(g.quaternion);
+    }
+  }
+
+  update(dt, isMoving, player = null) {
     if (this.renderer.xr.isPresenting) {
-      this._updateVR(dt);
+      this._updateVR(dt, player);
     } else {
       this._updatePC(dt, isMoving);
     }
   }
 
-  _updateVR(dt) {
+  _updateVR(dt, player) {
     for (const hand of ['left', 'right']) {
       const p = this.paws[hand];
-      if (p.boundGripIdx >= 0) {
-        const g = this.grips[p.boundGripIdx];
-        g.getWorldPosition(p.worldPos);
-        g.getWorldQuaternion(p.worldQuat);
+      if (p.boundGripIdx < 0) continue;
+
+      const g = this.grips[p.boundGripIdx];
+      // Re-projeter sur la matrice rig MISE À JOUR (zéro retard de 1 frame !)
+      p.rawWorldPos.copy(p.localPos).applyMatrix4(player.rig.matrixWorld);
+      p.surfaceY = player.getPawSupportSurfaceY(p.rawWorldPos.x, p.rawWorldPos.y, p.rawWorldPos.z);
+      p.worldQuat.copy(player.rig.quaternion).multiply(g.quaternion);
+
+      // Poser proprement la patte à plat sur la surface si elle s'enfonce
+      const minPawY = p.surfaceY + 0.035;
+      p.worldPos.set(p.rawWorldPos.x, Math.max(minPawY, p.rawWorldPos.y), p.rawWorldPos.z);
+      p.mesh.position.copy(p.worldPos);
+      if (p.isPlanted && !p.heldObj) {
+        this._fwd.set(0, 0, -1).applyQuaternion(p.worldQuat);
+        const yaw = Math.atan2(-this._fwd.x, -this._fwd.z);
+        this._flatQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
+        p.mesh.quaternion.copy(p.worldQuat).slerp(this._flatQ, 0.35);
       } else {
-        p.mesh.getWorldPosition(p.worldPos);
-        p.mesh.getWorldQuaternion(p.worldQuat);
+        p.mesh.quaternion.copy(p.worldQuat);
       }
+
+      // Vélocité monde réelle pour lancers & baffes (sans boucle de rétroaction !)
+      p.currentVel.copy(p.localVel).applyQuaternion(player.rig.quaternion);
+      p.currentVel.x += player.velX;
+      p.currentVel.y += player.velY;
+      p.currentVel.z += player.velZ;
 
       p.body.position.set(p.worldPos.x, Math.max(0.04, p.worldPos.y), p.worldPos.z);
       p.body.quaternion.set(p.worldQuat.x, p.worldQuat.y, p.worldQuat.z, p.worldQuat.w);
-
-      if (p.hasPrev && dt > 0.0001) {
-        const inst = this._v2.copy(p.worldPos).sub(p.prevPos).divideScalar(dt);
-        p.velBuf.push(inst.clone());
-        if (p.velBuf.length > 5) p.velBuf.shift();
-        p.currentVel.set(0, 0, 0);
-        for (const v of p.velBuf) p.currentVel.add(v);
-        p.currentVel.divideScalar(p.velBuf.length);
-      }
-      p.prevPos.copy(p.worldPos);
-      p.hasPrev = true;
       p.body.velocity.set(p.currentVel.x, p.currentVel.y, p.currentVel.z);
 
-      const src = p.boundGripIdx >= 0 ? this.inputSources[p.boundGripIdx] : null;
+      const src = this.inputSources[p.boundGripIdx];
       const gp = src?.gamepad;
       const trig = gp?.buttons?.[0]?.value ?? 0;
       const grip = gp?.buttons?.[1]?.value ?? 0;

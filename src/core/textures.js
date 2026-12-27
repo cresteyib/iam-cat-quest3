@@ -31,16 +31,19 @@ export function createWoodPlankTexture(rx = 3, ry = 4) {
       const t = 182 + Math.floor(Math.sin(r * 2.1) * 18);
       ctx.fillStyle = `rgb(${t},${Math.floor(t * 0.72)},${Math.floor(t * 0.44)})`;
       ctx.fillRect(0, y, 512, 64);
-      ctx.strokeStyle = 'rgba(92,54,24,0.2)';
+      // Reflet chaud subtil en haut de planche
+      ctx.fillStyle = 'rgba(255,236,204,0.12)';
+      ctx.fillRect(0, y + 3, 512, 6);
+      ctx.strokeStyle = 'rgba(92,54,24,0.22)';
       ctx.lineWidth = 2;
       for (let g = 0; g < 5; g++) {
         ctx.beginPath();
-        const gy = y + 9 + g * 11;
+        const gy = y + 10 + g * 10;
         ctx.moveTo(0, gy);
         for (let x = 0; x <= 512; x += 64) ctx.lineTo(x, gy + Math.sin(x * 0.02 + r + g) * 2.4);
         ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(65,38,16,0.52)';
+      ctx.fillStyle = 'rgba(65,38,16,0.56)';
       ctx.fillRect(0, y, 512, 3);
       ctx.fillRect(((r * 173) % 420) + 46, y, 3, 64);
     }
@@ -51,9 +54,12 @@ export function createKitchenTileTexture(rx = 3, ry = 5) {
   return makeTex('ktile', 256, 256, (ctx) => {
     for (let y = 0; y < 4; y++) {
       for (let x = 0; x < 4; x++) {
-        ctx.fillStyle = (x + y) % 2 === 0 ? '#f4ede0' : '#7ba089';
+        const even = (x + y) % 2 === 0;
+        ctx.fillStyle = even ? '#f4ede0' : '#7ba089';
         ctx.fillRect(x * 64, y * 64, 64, 64);
-        ctx.strokeStyle = 'rgba(90,82,72,0.25)';
+        ctx.fillStyle = even ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)';
+        ctx.fillRect(x * 64 + 3, y * 64 + 3, 58, 7);
+        ctx.strokeStyle = 'rgba(80,74,64,0.28)';
         ctx.lineWidth = 3;
         ctx.strokeRect(x * 64 + 1.5, y * 64 + 1.5, 61, 61);
       }
@@ -65,9 +71,12 @@ export function createButcherTileTexture(rx = 4, ry = 4) {
   return makeTex('btile', 256, 256, (ctx) => {
     for (let y = 0; y < 4; y++) {
       for (let x = 0; x < 4; x++) {
-        ctx.fillStyle = (x + y) % 2 === 0 ? '#fafaf8' : '#e6d3d0';
+        const even = (x + y) % 2 === 0;
+        ctx.fillStyle = even ? '#fafaf8' : '#e6d3d0';
         ctx.fillRect(x * 64, y * 64, 64, 64);
-        ctx.strokeStyle = 'rgba(130,90,90,0.26)';
+        ctx.fillStyle = 'rgba(255,255,255,0.25)';
+        ctx.fillRect(x * 64 + 3, y * 64 + 3, 58, 6);
+        ctx.strokeStyle = 'rgba(130,90,90,0.28)';
         ctx.lineWidth = 3;
         ctx.strokeRect(x * 64 + 1.5, y * 64 + 1.5, 61, 61);
       }

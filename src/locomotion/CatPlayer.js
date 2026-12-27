@@ -190,6 +190,38 @@ export class CatPlayer {
     return false;
   }
 
+  getPawSupportSurfaceY(x, rawY, z) {
+    let bestY = 0;
+    const pad = 0.09;
+    const cols = this.worldData.staticColliders;
+    for (let i = 0; i < cols.length; i++) {
+      const b = cols[i];
+      if (b.name.startsWith('wall-') && b.maxY > 2.5) continue;
+      if (x >= b.minX - pad && x <= b.maxX + pad && z >= b.minZ - pad && z <= b.maxZ + pad) {
+        if (b.maxY <= rawY + 0.24 && b.maxY > bestY) {
+          bestY = b.maxY;
+        }
+      }
+    }
+    return bestY;
+  }
+
+  isNearClimbableSurface(x, y, z, margin = 0.18) {
+    const cols = this.worldData.staticColliders;
+    for (let i = 0; i < cols.length; i++) {
+      const b = cols[i];
+      if (!b.climbable) continue;
+      if (
+        x >= b.minX - margin && x <= b.maxX + margin &&
+        y >= b.minY - margin && y <= b.maxY + margin &&
+        z >= b.minZ - margin && z <= b.maxZ + margin
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   _resolveHorizontal(x, z, feetY) {
     let rx = x;
     let rz = z;
@@ -253,75 +285,145 @@ export class CatPlayer {
   }
 
   /**
-   * Appelé depuis PawSystem pour la locomotion Gorilla (balancement bras + escalade Grip).
+   * Locomotion VR réaliste façon "I Am Cat" / "Gorilla Tag" basée sur le déplacement
+   * STRICTEMENT LOCAL des mains dans le rig (zéro boucle de rétroaction, zéro marche toute seule !).
+   * - Poser les pattes au sol/meuble et pousser pour avancer dans le sens opposé.
+   * - Grip près d'un meuble climbable pour grimper et s'y hisser.
+   * - Pousser fort vers le bas avec les 2 mains AU SOL pour sauter.
    */
   applyVRHandLocomotion(pawStates, dt) {
     if (!this.renderer.xr.isPresenting) return;
     this.jumpCooldown = Math.max(0, this.jumpCooldown - dt);
+    this.pawPushX = 0;
+    this.pawPushZ = 0;
 
+    if (this.xrWarmupTimer > 0) {
+      this.xrWarmupTimer = Math.max(0, this.xrWarmupTimer - dt);
+      this.wasClimbingHand.left = false;
+      this.wasClimbingHand.right = false;
+      return;
+    }
+
+    let climbDeltaX = 0;
     let climbDeltaY = 0;
-    let climbMoveX = 0;
-    let climbMoveZ = 0;
-    let climbingNow = false;
-    let downSpeedSum = 0;
+    let climbDeltaZ = 0;
+    let climbingCount = 0;
+
+    let pushX = 0;
+    let pushZ = 0;
+    let pushVelX = 0;
+    let pushVelZ = 0;
+    let plantedCount = 0;
+    let movingAnyPaw = false;
 
     for (const hand of ['left', 'right']) {
       const ps = pawStates[hand];
-      const worldPos = ps.worldPos;
-      const isNearClimb = this._isNearClimbableSurface(worldPos.x, this.feetY, worldPos.z, 0.34);
+      if (!ps || ps.boundGripIdx < 0 || !ps.hasLocalPrev) continue;
 
-      // Escalade libre avec Grip (quand la patte ne tient pas d'objet)
-      if (ps.gripPressed && !ps.heldObj && isNearClimb) {
-        climbingNow = true;
-        if (this.climbAnchor[hand]) {
-          climbDeltaY += (this.climbAnchor[hand].y - worldPos.y) * 1.15;
-          climbMoveX += (this.climbAnchor[hand].x - worldPos.x) * 0.9;
-          climbMoveZ += (this.climbAnchor[hand].z - worldPos.z) * 0.9;
-        }
-        this.climbAnchor[hand] = worldPos.clone();
+      // Convertir le delta et la vélocité LOCALS par l'orientation du rig SEULEMENT (pas sa translation !)
+      this._handDeltaWorld.copy(ps.localDelta).applyQuaternion(this.rig.quaternion);
+      this._handVelWorld.copy(ps.localVel).applyQuaternion(this.rig.quaternion);
+
+      const src = ps.boundGripIdx >= 0 ? this.inputSources[ps.boundGripIdx] : null;
+      // Petit bruit de pas + haptique quand une patte touche le sol
+      if (!ps.prevPlanted && ps.isPlanted && !ps.heldObj) {
+        this.audio.playPawStep(true);
+        try { src?.gamepad?.hapticActuators?.[0]?.pulse?.(0.12, 14); } catch { /* ignore */ }
+      }
+
+      // A. Escalade libre avec Grip (patte vide + surface climbable à portée)
+      const wantsClimb = ps.gripPressed && !ps.heldObj && ps.isNearClimb;
+      if (wantsClimb) {
+        climbingCount++;
+        climbDeltaX -= this._handDeltaWorld.x * 1.1;
+        climbDeltaY -= this._handDeltaWorld.y * 1.15;
+        climbDeltaZ -= this._handDeltaWorld.z * 1.1;
+        this.wasClimbingHand[hand] = true;
       } else {
-        this.climbAnchor[hand] = null;
+        // Petite impulsion vers le haut / avant quand on lâche une prise en tirant vers le bas
+        if (this.wasClimbingHand[hand] && this._handVelWorld.y < -0.9) {
+          this.velY = THREE.MathUtils.clamp(-this._handVelWorld.y * 2.1, 2.5, 5.2);
+          this.camera.getWorldDirection(this._forward);
+          this._forward.y = 0;
+          if (this._forward.lengthSq() > 1e-4) this._forward.normalize();
+          this.velX += this._forward.x * 1.35;
+          this.velZ += this._forward.z * 1.35;
+          this.grounded = false;
+          this.audio.playJump();
+        }
+        this.wasClimbingHand[hand] = false;
       }
 
-      // Locomotion aux bras (balancement alterné / poussée Gorilla)
-      if (this.prevHandY[hand] !== null) {
-        const dy = worldPos.y - this.prevHandY[hand];
-        if (dy < 0) downSpeedSum += -dy / Math.max(dt, 0.008);
-      }
-      this.prevHandY[hand] = worldPos.y;
-
-      // Poussée vers l'arrière en bas -> avancer dans la direction du regard
-      const swingSpeed = ps.currentVel.length();
-      if (!climbingNow && this.grounded && swingSpeed > 0.85 && worldPos.y < this.feetY + 0.72) {
-        this.camera.getWorldDirection(this._forward);
-        this._forward.y = 0;
-        if (this._forward.lengthSq() > 1e-4) this._forward.normalize();
-        const push = Math.min(0.95, swingSpeed * 0.36);
-        this.rig.position.x += this._forward.x * push * dt * 2.2;
-        this.rig.position.z += this._forward.z * push * dt * 2.2;
+      // B. Poussée réaliste au sol / sur un meuble (uniquement si la patte est POSÉE sur la surface !)
+      if (!wantsClimb && !ps.heldObj && ps.isPlanted) {
+        const horizSpeed = Math.hypot(this._handVelWorld.x, this._handVelWorld.z);
+        if (horizSpeed > 0.08) {
+          pushX += -this._handDeltaWorld.x;
+          pushZ += -this._handDeltaWorld.z;
+          pushVelX += -this._handVelWorld.x;
+          pushVelZ += -this._handVelWorld.z;
+          plantedCount++;
+          movingAnyPaw = true;
+        }
       }
     }
 
-    if (climbingNow) {
+    if (climbingCount > 0) {
       this.isClimbing = true;
       this.velY = 0;
-      this.feetY = Math.max(0, this.feetY + climbDeltaY);
-      this.rig.position.x += climbMoveX;
-      this.rig.position.z += climbMoveZ;
+      this.velX = 0;
+      this.velZ = 0;
       this.grounded = false;
+      const inv = 1 / climbingCount;
+      this.feetY = Math.max(0, this.feetY + THREE.MathUtils.clamp(climbDeltaY * inv, -0.18, 0.18));
+      this.pawPushX = THREE.MathUtils.clamp(climbDeltaX * inv, -0.16, 0.16);
+      this.pawPushZ = THREE.MathUtils.clamp(climbDeltaZ * inv, -0.16, 0.16);
+      this.isMoving = true;
+      return;
+    }
+
+    this.isClimbing = false;
+
+    // Traction au sol proportionnelle (arrêt net dès qu'on arrête de pousser)
+    if (plantedCount > 0) {
+      const traction = 1.38 / plantedCount;
+      this.pawPushX = THREE.MathUtils.clamp(pushX * traction, -0.18, 0.18);
+      this.pawPushZ = THREE.MathUtils.clamp(pushZ * traction, -0.18, 0.18);
+      const carryX = THREE.MathUtils.clamp((pushVelX / plantedCount) * 0.55, -2.8, 2.8);
+      const carryZ = THREE.MathUtils.clamp((pushVelZ / plantedCount) * 0.55, -2.8, 2.8);
+      this.velX = THREE.MathUtils.lerp(this.velX, carryX, 0.45);
+      this.velZ = THREE.MathUtils.lerp(this.velZ, carryZ, 0.45);
+      this.isMoving = movingAnyPaw;
     } else {
-      this.isClimbing = false;
-      // Saut d'impulsion avec les 2 mains vers le bas
-      if (this.grounded && this.jumpCooldown <= 0 && downSpeedSum > 2.9) {
-        this.jumpCooldown = 0.45;
-        this.velY = JUMP_VELOCITY * 0.95;
-        this.camera.getWorldDirection(this._forward);
-        this._forward.y = 0;
-        if (this._forward.lengthSq() > 1e-4) this._forward.normalize();
-        this.velX += this._forward.x * 2.1;
-        this.velZ += this._forward.z * 2.1;
-        this.grounded = false;
-        this.audio.playJump();
+      this.isMoving = false;
+    }
+
+    // C. Saut délibéré en poussant FORT vers le bas avec les DEUX mains AU SOL (zéro saut involontaire !)
+    const pL = pawStates.left;
+    const pR = pawStates.right;
+    const bothConnected = pL?.boundGripIdx >= 0 && pR?.boundGripIdx >= 0 && pL.hasLocalPrev && pR.hasLocalPrev;
+    const bothGroundedRecently = bothConnected && (pL.isPlanted || pL.plantedGrace > 0) && (pR.isPlanted || pR.plantedGrace > 0);
+    if (
+      this.grounded &&
+      this.jumpCooldown <= 0 &&
+      bothGroundedRecently &&
+      !pL.heldObj &&
+      !pR.heldObj &&
+      pL.localVel.y < -1.15 &&
+      pR.localVel.y < -1.15
+    ) {
+      this.jumpCooldown = 0.55;
+      const avgDown = (-pL.localVel.y + -pR.localVel.y) * 0.5;
+      this.velY = THREE.MathUtils.clamp(avgDown * 2.1, 4.3, 6.1);
+      const avgHX = (pL.localVel.x + pR.localVel.x) * 0.5;
+      const avgHZ = (pL.localVel.z + pR.localVel.z) * 0.5;
+      this._handVelWorld.set(-avgHX, 0, -avgHZ).applyQuaternion(this.rig.quaternion);
+      this.velX = THREE.MathUtils.clamp(this._handVelWorld.x * 0.75, -3.2, 3.2);
+      this.velZ = THREE.MathUtils.clamp(this._handVelWorld.z * 0.75, -3.2, 3.2);
+      this.grounded = false;
+      this.audio.playJump();
+      for (const src of this.inputSources) {
+        try { src?.gamepad?.hapticActuators?.[0]?.pulse?.(0.35, 40); } catch { /* ignore */ }
       }
     }
   }
@@ -343,13 +445,12 @@ export class CatPlayer {
         if (src.handedness === 'right') rightSrc = src;
       }
 
-      if (leftSrc?.gamepad?.axes?.length >= 4) {
-        if (Math.abs(leftSrc.gamepad.axes[2]) > 0.15) moveX = leftSrc.gamepad.axes[2];
-        if (Math.abs(leftSrc.gamepad.axes[3]) > 0.15) moveY = leftSrc.gamepad.axes[3];
-      }
+      // Stick gauche VOLONTAIREMENT désactivé en VR (déplacement réaliste uniquement aux mains !)
+
+      // Stick droit -> Snap Turn 45° confortable (zone morte large)
       if (rightSrc?.gamepad?.axes?.length >= 3) {
         const rx = rightSrc.gamepad.axes[2];
-        if (this.snapReady && Math.abs(rx) > 0.65) {
+        if (this.snapReady && Math.abs(rx) > 0.72) {
           this.snapReady = false;
           this._snapTurnAroundHead(rx > 0 ? -SNAP_ANGLE : SNAP_ANGLE);
         } else if (!this.snapReady && Math.abs(rx) < 0.3) {
@@ -389,9 +490,9 @@ export class CatPlayer {
       }
     }
 
-    // Déplacement fluide orienté selon le regard
+    // Déplacement horizontal (PC clavier OU poussée mains VR + élan court)
     this._move.set(0, 0, 0);
-    if (moveX !== 0 || moveY !== 0) {
+    if (!isVR && (moveX !== 0 || moveY !== 0)) {
       this.camera.getWorldDirection(this._forward);
       this._forward.y = 0;
       if (this._forward.lengthSq() > 1e-5) this._forward.normalize();
@@ -400,22 +501,32 @@ export class CatPlayer {
       this._move.addScaledVector(this._forward, -moveY * MOVE_SPEED * dt);
       this._move.addScaledVector(this._right, moveX * MOVE_SPEED * dt);
       this.isMoving = true;
-    } else {
+    } else if (!isVR) {
       this.isMoving = false;
     }
 
-    // Appliquer aussi la vélocité horizontale (saut impulsion / knockback)
+    if (isVR) {
+      this._move.x += this.pawPushX;
+      this._move.z += this.pawPushZ;
+      this.pawPushX = 0;
+      this.pawPushZ = 0;
+    }
+
+    // Appliquer aussi la vélocité horizontale (saut / élan / knockback) avec friction nette au sol
     this._move.x += this.velX * dt;
     this._move.z += this.velZ * dt;
-    this.velX = THREE.MathUtils.lerp(this.velX, 0, Math.min(1, dt * 4.5));
-    this.velZ = THREE.MathUtils.lerp(this.velZ, 0, Math.min(1, dt * 4.5));
+    const damp = this.grounded ? Math.min(1, dt * 9.5) : Math.min(1, dt * 1.4);
+    this.velX = THREE.MathUtils.lerp(this.velX, 0, damp);
+    this.velZ = THREE.MathUtils.lerp(this.velZ, 0, damp);
+    if (this.grounded && Math.abs(this.velX) < 0.02) this.velX = 0;
+    if (this.grounded && Math.abs(this.velZ) < 0.02) this.velZ = 0;
 
     const posBefore = this._getWorldXZ();
     const res = this._resolveHorizontal(posBefore.x + this._move.x, posBefore.z + this._move.z, this.feetY);
     this.rig.position.x += res.x - posBefore.x;
     this.rig.position.z += res.z - posBefore.z;
 
-    // Saut avec coyote time & jump buffer
+    // Saut avec coyote time & jump buffer (Bouton A / Espace PC)
     if (this.grounded) this.coyoteTimer = 0.12;
     else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     if (this.jumpBuffer > 0) this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
@@ -432,6 +543,7 @@ export class CatPlayer {
     }
 
     // Gravité & atterrissage
+    const impactVelY = this.velY;
     if (!this.isClimbing) this.velY += GRAVITY * dt;
     this.feetY += this.velY * dt;
 
@@ -444,11 +556,14 @@ export class CatPlayer {
       this.grounded = false;
     }
 
-    // Lit rebondissant à l'étage
-    const feetVec = new THREE.Vector3(res.x, this.feetY, res.z);
-    for (const bz of this.worldData.bouncyZones) {
-      if (this.grounded && bz.containsPoint(feetVec)) {
-        this.applyBounce(7.2);
+    // Lit rebondissant à l'étage (uniquement à l'atterrissage d'un saut, jamais en boucle infinie !)
+    if (this.grounded && impactVelY < -1.8) {
+      const feetVec = new THREE.Vector3(res.x, this.feetY, res.z);
+      for (const bz of this.worldData.bouncyZones) {
+        if (bz.containsPoint(feetVec)) {
+          this.applyBounce(7.0);
+          break;
+        }
       }
     }
 

@@ -280,6 +280,38 @@ export class CatAudio {
     }
   }
 
+  playPawStep(isHardSurface = true) {
+    if (!this._ready() || !this._throttle('pawstep', 110)) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    const base = isHardSurface ? 160 : 125;
+    osc.frequency.setValueAtTime(base + Math.random() * 25, t);
+    osc.frequency.exponentialRampToValueAtTime(75, t + 0.045);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.06, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.055);
+
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 650;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.035, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+      src.connect(lp);
+      lp.connect(ng);
+      ng.connect(this.ctx.destination);
+      src.start(t, Math.random() * 0.4, 0.045);
+    }
+  }
+
   playGlassBreak() {
     if (!this._ready() || !this.noiseBuffer || !this._throttle('glass', 90)) return;
     const t = this.ctx.currentTime;
