@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#e67e22" />
-  <meta name="description" content="I Am Cat — La Maison de Mamie en WebXR natif pour Meta Quest 3 (Three.js + cannon-es)." />
-  <title>I Am Cat — La Maison de Mamie (Quest 3 WebXR)</title>
+  <meta name="description" content="I Am Cat V2 — Monde multi-pièces WebXR pour Meta Quest 3 (Three.js + cannon-es) : Maison de Mamie, Étage, Garage et Boucherie." />
+  <title>I Am Cat — Monde Ouvert VR (Meta Quest 3)</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -22,20 +22,23 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
+  <!-- Flash de confort lors d'un coup de casserole DOOOONGGG -->
+  <div id="hit-flash" class="hit-flash hidden" aria-hidden="true"></div>
+
   <!-- Écran de lancement (masqué en VR et en jeu PC) -->
   <div id="overlay" role="dialog" aria-labelledby="game-title">
     <div class="overlay-card">
       <div class="brand-badge">
         <img src="./icons/icon.svg" alt="" width="56" height="56" class="brand-icon" />
         <div>
-          <span class="eyebrow">WebXR Natif • Meta Quest 3</span>
-          <h1 id="game-title">I Am Cat — La Maison de Mamie</h1>
+          <span class="eyebrow">WebXR Natif • Meta Quest 3 • 72–90 FPS</span>
+          <h1 id="game-title">I Am Cat — Le Quartier de Mamie</h1>
         </div>
       </div>
 
       <p class="subtitle">
-        Incarne un chat espiègle à 0,45 m du sol : casse les vases, griffe le canapé,
-        grimpe sur le comptoir et vole le poisson de Mamie !
+        Explore un monde ouvert sans chargement : Salon &amp; Cuisine de Mamie, Étage avec PC &amp; salle de bain,
+        Garage atelier et Boucherie du quartier. Grimpe partout, plaque Mamie et claque les bouchers au jambon !
       </p>
 
       <div class="cta-row">
@@ -54,13 +57,13 @@
         <div class="controls-box">
           <h2>Meta Quest 3 (Touch Plus)</h2>
           <ul>
-            <li><strong>Stick gauche</strong> : Se déplacer (regard)</li>
-            <li><strong>Stick droit</strong> : Rotation 45°</li>
-            <li><strong>Grip (latéral)</strong> : Saisir &amp; lancer</li>
-            <li><strong>Trigger (index)</strong> : Sortir les griffes / griffer</li>
-            <li><strong>Bouton A</strong> : Saut de chat</li>
-            <li><strong>Bouton B / Y</strong> : Miauler + haptique</li>
-            <li><strong>Clic stick</strong> : Recalibrer hauteur</li>
+            <li><strong>Bouger les bras</strong> : Locomotion Gorilla / pushing</li>
+            <li><strong>2 mains vers le bas</strong> : Saut d'impulsion</li>
+            <li><strong>Grip (latéral)</strong> : Saisir, lancer ou <em>grimper</em></li>
+            <li><strong>Trigger (index)</strong> : Griffes ou outil tenu</li>
+            <li><strong>Stick G / Stick D</strong> : Secours déplacement &amp; 45°</li>
+            <li><strong>Bouton A</strong> : Saut • <strong>B / Y</strong> : Miauler</li>
+            <li><strong>Poignet gauche</strong> : Mini-menu missions &amp; téléport</li>
           </ul>
         </div>
         <div class="controls-box">
@@ -68,11 +71,11 @@
           <ul>
             <li><strong>ZQSD / WASD / Flèches</strong> : Se déplacer</li>
             <li><strong>Souris</strong> : Regarder autour</li>
+            <li><strong>Espace</strong> : Sauter (maintenir près d'un meuble pour grimper)</li>
             <li><strong>Clic gauche</strong> : Saisir / lancer / bouton 3D</li>
-            <li><strong>Clic droit ou F</strong> : Griffes / coup de patte</li>
-            <li><strong>Espace</strong> : Sauter</li>
-            <li><strong>M</strong> : Miauler</li>
-            <li><strong>R</strong> : Réinitialiser la pièce</li>
+            <li><strong>Clic droit ou F</strong> : Griffes / outil / claque jambon</li>
+            <li><strong>Tab</strong> : Missions &amp; téléportation rapide</li>
+            <li><strong>M</strong> : Miauler • <strong>R</strong> : Réinitialiser • <strong>Échap</strong> : Menu</li>
           </ul>
         </div>
       </div>
@@ -89,15 +92,40 @@
       </div>
       <div class="hud-pill">
         <span class="hud-label">MISSIONS</span>
-        <span id="hud-missions" class="hud-value">0 / 5</span>
+        <span id="hud-missions" class="hud-value">0 / 12</span>
+      </div>
+      <div class="hud-pill">
+        <span class="hud-label">ZONE</span>
+        <span id="hud-zone" class="hud-value">Salon</span>
       </div>
     </div>
+
+    <div id="hud-held" class="hud-held hidden"></div>
+    <div id="hud-prompt" class="hud-prompt hidden"></div>
     <div id="hud-toast" class="hud-toast hidden"></div>
+
+    <!-- Mini-menu Missions & Téléportation (Tab) -->
+    <div id="pc-mission-drawer" class="mission-drawer hidden">
+      <div class="drawer-header">
+        <strong>12 Bêtises du Quartier</strong>
+        <span class="drawer-sub">Tab pour fermer</span>
+      </div>
+      <ul id="drawer-mission-list" class="drawer-list"></ul>
+      <div class="drawer-teleports">
+        <button type="button" data-tp="salon">Salon</button>
+        <button type="button" data-tp="etage">Étage</button>
+        <button type="button" data-tp="garage">Garage</button>
+        <button type="button" data-tp="jardin">Jardin</button>
+        <button type="button" data-tp="boucherie">Boucherie</button>
+        <button type="button" id="drawer-reset-btn" class="danger">Réinitialiser</button>
+      </div>
+    </div>
+
     <div id="hud-hint">
-      Clic G : Saisir/Lancer • Clic D / F : Griffes • Espace : Sauter • M : Miauler • R : Réinitialiser • Échap : Menu
+      Clic G : Saisir/Lancer/Bouton • Clic D / F : Griffes/Outil • Espace : Sauter/Grimper • Tab : Missions &amp; TP • M : Miauler • R : Reset
     </div>
   </div>
 
-  <script type="module" src="./js/main.js"></script>
+  <script type="module" src="./src/main.js"></script>
 </body>
 </html>
